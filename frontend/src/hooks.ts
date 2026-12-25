@@ -13,6 +13,33 @@ export function useServerNow(): number {
   return now;
 }
 
+/** What to say about the connection. A blip that heals within two seconds is not worth a message. */
+export function useConnectionMessage(status: LiveView["status"]): string {
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (status !== "reconnecting") {
+      setMessage("");
+      return;
+    }
+    const show = () =>
+      setMessage(
+        navigator.onLine
+          ? "Live updates are interrupted, so this map may be out of date. We are reconnecting."
+          : "You are offline, so this map may be out of date. It updates as soon as you are back online.",
+      );
+    if (!navigator.onLine) show();
+    const timer = setTimeout(show, 2_000);
+    window.addEventListener("online", show);
+    window.addEventListener("offline", show);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", show);
+      window.removeEventListener("offline", show);
+    };
+  }, [status]);
+  return message;
+}
+
 export function useLiveSeats(eventId: number): LiveView {
   const [view, setView] = useState<LiveView>({ status: "loading", map: null, seats: new Map() });
   useEffect(() => {
@@ -31,10 +58,13 @@ export function useLiveSeats(eventId: number): LiveView {
     live.start();
     window.addEventListener("offline", lost);
     window.addEventListener("online", back);
+    const seen = () => document.visibilityState === "visible" && live.checkLine();
+    document.addEventListener("visibilitychange", seen);
     return () => {
       live.stop();
       window.removeEventListener("offline", lost);
       window.removeEventListener("online", back);
+      document.removeEventListener("visibilitychange", seen);
     };
   }, [eventId]);
   return view;

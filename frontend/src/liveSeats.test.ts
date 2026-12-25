@@ -112,11 +112,48 @@ test("TC-21: catches up after 20 changes were missed offline", async () => {
   expect(Object.fromEntries([...view.seats].map(([label, seat]) => [label, seat.state]))).toEqual(server.seats);
 });
 
-test("a silent line counts as dead and is opened again", async () => {
-  await vi.advanceTimersByTimeAsync(15_000);
+test("an unanswered ping means the line is dead, within 10 seconds", async () => {
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(socket().sent).toEqual(["ping"]);
+  expect(view.status).toBe("live");
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(view.status).toBe("reconnecting");
   expect(sockets[0]!.close).toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1_000);
-  expect(sockets.length).toBeGreaterThan(1);
+  expect(sockets).toHaveLength(2);
+});
+
+test("a background tab with slow timers is not a dead line", async () => {
+  socket().send = (data: string) => {
+    socket().sent.push(data);
+    socket().says({ type: "pong", version: 41 });
+  };
+  live.checkLine();
+  vi.advanceTimersByTime(0);
+  // The browser let no timer run for a minute, then runs one check.
+  vi.setSystemTime(Date.now() + 60_000);
+  vi.spyOn(performance, "now").mockReturnValue(performance.now() + 60_000);
+  live.checkLine();
+  expect(view.status).toBe("live");
+  expect(sockets).toHaveLength(1);
+  vi.restoreAllMocks();
+});
+
+test("a socket that never opens is given up and tried again", async () => {
+  socket().dies();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(sockets).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(sockets.length).toBeGreaterThan(2);
+});
+
+test("when the socket is refused, REST decides: the session is over", async () => {
+  socket().dies();
+  await vi.advanceTimersByTimeAsync(1_000);
+  load.mockRejectedValueOnce("404");
+  socket().dies(); // refused before it opened
+  await settle();
+  expect(view.status).toBe("failed");
 });
 
 test("a closed socket is opened again", async () => {

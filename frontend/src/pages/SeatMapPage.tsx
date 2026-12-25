@@ -3,7 +3,7 @@ import { CalendarDays, ChevronDown, Tag, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, type Booking, errorText, get, post, type Preview } from "../api";
 import { dateTime, minutesSeconds, money, seatList } from "../format";
-import { useLiveSeats, useServerNow } from "../hooks";
+import { useConnectionMessage, useLiveSeats, useServerNow } from "../hooks";
 import { currentState } from "../liveSeats";
 import { Legend, SeatGrid } from "../SeatGrid";
 import { Button } from "../components/ui/button";
@@ -18,6 +18,7 @@ const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) 
 
 export function SeatMapPage({ id }: { id: number }) {
   const { status, map, seats } = useLiveSeats(id);
+  const connection = useConnectionMessage(status);
   const now = useServerNow();
   const navigate = useNavigate();
   const wanted = (useLocation().state as { seats?: string[] } | null)?.seats ?? [];
@@ -168,9 +169,7 @@ export function SeatMapPage({ id }: { id: number }) {
 
       <div className="grid min-w-0 content-start gap-4">
         <div className="grid gap-3 px-4 empty:hidden lg:px-0">
-          {status === "reconnecting" && (
-            <Notice kind="info" text="Connection lost. The map may be out of date; it corrects itself when you are back online." />
-          )}
+          {connection && <Notice kind="info" text={connection} />}
           {myHold && (
             <Notice
               kind="info"

@@ -16,7 +16,7 @@ type Options = {
 };
 
 const PING_EVERY_MS = 5_000;
-const SILENT_FOR_MS = 10_000;
+const ANSWER_WITHIN_MS = 4_500; // a little under PING_EVERY_MS, so the next check can already decide
 const RETRY_MS = [500, 1_000, 2_000, 4_000];
 
 /**
@@ -36,6 +36,7 @@ export class LiveSeats {
   private loadAgain = false;
   private queue: SeatsMessage[] = [];
   private lastHeard = 0;
+  private waitingSince = 0; // when we last sent a ping, or started to connect
   private attempt = 0;
   private stopped = false;
   private pinger?: ReturnType<typeof setInterval>;
@@ -78,7 +79,7 @@ export class LiveSeats {
     this.dropSocket();
     const socket = this.options.open();
     this.socket = socket;
-    this.lastHeard = performance.now();
+    this.waitingSince = performance.now();
     socket.onopen = () => {
       this.connected = true;
       this.attempt = 0;
@@ -89,7 +90,11 @@ export class LiveSeats {
       this.lastHeard = performance.now();
       this.receive(JSON.parse(String(event.data)) as Message);
     };
-    socket.onclose = () => this.lineLost();
+    socket.onclose = () => {
+      // Refused before it opened: the session may be over, or sockets are blocked here. REST tells which.
+      if (!this.connected) void this.reload();
+      this.lineLost();
+    };
   }
 
   private dropSocket(): void {
@@ -101,10 +106,20 @@ export class LiveSeats {
     socket.close();
   }
 
-  private checkLine(): void {
+  /**
+   * The line is dead when a ping stays unanswered. Silence alone proves nothing: browsers slow the timers of
+   * background tabs down to one a minute, so a long time without a message is normal there.
+   */
+  checkLine(): void {
     if (!this.socket) return;
-    if (performance.now() - this.lastHeard > SILENT_FOR_MS) this.lineLost();
-    else if (this.connected) this.socket.send("ping");
+    const now = performance.now();
+    const answered = this.connected && this.lastHeard >= this.waitingSince;
+    if (answered) {
+      this.waitingSince = now;
+      this.socket.send("ping");
+    } else if (now - this.waitingSince >= ANSWER_WITHIN_MS) {
+      this.lineLost();
+    }
   }
 
   private receive(message: Message): void {

@@ -104,6 +104,7 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown, hea
     signal: AbortSignal.timeout(15_000),
   });
   const data = await response.json().catch(() => null);
+  if (response.status === 401) location.reload(); // the session is over: the page starts again at the sign-in
   if (!response.ok) {
     const message =
       response.status === 429
