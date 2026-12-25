@@ -14,6 +14,7 @@
   <p>No real money and no card data.</p>
   <p>Payment {{ charge.ref }}<br><strong>{{ charge.amount_bdt }} BDT</strong></p>
   {% if pressed %}<p role="status">Sent: {{ pressed }}. The shop learns the result from the webhook.</p>{% endif %}
+  <p><a href="{{ charge.return_url }}">Back to the shop</a></p>
   <form method="post">
     {% csrf_token %}
     {% for value, label in buttons.items %}<button name="button" value="{{ value }}">{{ label }}</button>{% endfor %}

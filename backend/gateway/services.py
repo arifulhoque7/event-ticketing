@@ -7,8 +7,8 @@ from gateway.models import Charge
 from gateway.tasks import deliver_webhook
 
 
-def create_charge(ref: str, amount_bdt: int) -> None:
-    Charge.objects.create(ref=ref, amount_bdt=amount_bdt)
+def create_charge(ref: str, amount_bdt: int, return_url: str) -> None:
+    Charge.objects.create(ref=ref, amount_bdt=amount_bdt, return_url=return_url)
 
 
 def press_button(charge: Charge, button: str) -> None:

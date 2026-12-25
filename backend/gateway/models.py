@@ -6,3 +6,4 @@ class Charge(models.Model):
 
     ref = models.CharField(max_length=40, unique=True)
     amount_bdt = models.PositiveBigIntegerField()
+    return_url = models.CharField(max_length=200, default="")
