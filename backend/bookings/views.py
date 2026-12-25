@@ -147,7 +147,7 @@ class HoldsView(APIView):
             )
         except services.HoldRejected as rejected:
             return Response(
-                {"detail": "Hold refused.", "violations": rejected.violations, "taken": rejected.taken},
+                {"detail": "These seats cannot be booked together.", "violations": rejected.violations, "taken": rejected.taken},
                 status=409 if rejected.taken else 422,
             )
         except services.IdempotencyKeyReused:

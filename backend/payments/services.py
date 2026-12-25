@@ -25,7 +25,7 @@ def start_payment(booking: Booking) -> Payment:
     booking = Booking.objects.select_for_update().get(pk=booking.pk)
     now = clock.now()
     if booking.status != Booking.Status.HELD or booking.expires_at <= now:
-        raise PaymentRejected("This hold is no longer open for payment.")
+        raise PaymentRejected("The time to pay for these seats is over.")
     if booking.payments.filter(status=Payment.Status.AMOUNT_MISMATCH).exists():
         raise PaymentRejected("A payment for this booking is being checked by the organizer.")
     if pending := booking.payments.filter(status=Payment.Status.PENDING).first():

@@ -161,7 +161,7 @@ def release_hold(booking: Booking) -> None:
     lock_rows(booking.seats.values_list("seat__row_id", flat=True))
     booking = Booking.objects.select_for_update().get(pk=booking.pk)
     if booking.status != Booking.Status.HELD:
-        raise CancelRejected("This hold is no longer open.")
+        raise CancelRejected("These seats are no longer reserved for you.")
     publish_seats(booking.event_id, expire(booking))
 
 
