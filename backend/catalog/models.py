@@ -19,6 +19,9 @@ class Event(models.Model):
     service_fee_max_poisha = models.PositiveBigIntegerField()
     vat_bps = models.PositiveIntegerField()
 
+    # Goes up by one with every seat change, so a browser can tell that it missed one.
+    seat_version = models.PositiveBigIntegerField(default=0)
+
 
 class Section(models.Model):
     event = models.ForeignKey(Event, models.CASCADE, related_name="sections")

@@ -11,6 +11,12 @@ CACHES = {
         "KEY_PREFIX": uuid.uuid4().hex,  # two test runs at the same time do not share counters
     }
 }
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {"hosts": [f"{REDIS_URL}/14"], "prefix": uuid.uuid4().hex},  # noqa: F405
+    }
+}
 # Background jobs run inline, so a test sees their effect without a worker.
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True

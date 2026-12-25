@@ -1,8 +1,10 @@
 import uuid
+from collections import defaultdict
 
 from celery import shared_task
 from django.db import transaction
 
+from bookings.live import publish_seats
 from bookings.models import Booking, BookingSeat, Ticket
 from bookings.services import expire
 from common import clock
@@ -41,5 +43,8 @@ def expire_holds() -> None:
             .filter(status=Booking.Status.HELD, expires_at__lte=clock.now())
             .order_by("pk")[:500]
         )
+        released = defaultdict(list)
         for booking in overdue:
-            expire(booking)
+            released[booking.event_id] += expire(booking)
+        for event_id in sorted(released):  # one order for everybody who locks several events
+            publish_seats(event_id, released[event_id])

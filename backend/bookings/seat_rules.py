@@ -26,3 +26,19 @@ def new_lonely_seats(
             continue  # D2: no choice inside a pair avoids it, so the rule would only block the sale
         lonely += [left[0] for left in free_runs(run, selected) if len(left) == 1]
     return lonely
+
+
+def best_together(
+    rows: Sequence[Sequence[str]], taken: Collection[str], count: int, allow_pair_split: bool
+) -> list[str]:
+    """The first row, from the front, with `count` free seats together; in that row the group nearest the middle."""
+    for row in rows:
+        groups = [
+            (abs(2 * start + count - len(row)), row[start : start + count])
+            for start in range(len(row) - count + 1)
+            if not set(row[start : start + count]) & set(taken)
+            and not new_lonely_seats(row, taken, row[start : start + count], allow_pair_split)
+        ]
+        if groups:
+            return list(min(groups)[1])
+    return []

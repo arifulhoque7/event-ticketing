@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
@@ -86,6 +88,14 @@ class BookingSeat(models.Model):
             models.UniqueConstraint(fields=["seat"], condition=Q(active=True), name="seat_sold_once"),
             models.UniqueConstraint(fields=["booking", "seat"], name="booking_seat_unique"),
         ]
+
+
+def occupied(now: datetime) -> Q:
+    """Filter for BookingSeat: really occupied at `now`, whatever the worker has cleaned up so far."""
+    return Q(active=True) & (
+        Q(booking__status=Booking.Status.PAID)
+        | Q(booking__status=Booking.Status.HELD, booking__expires_at__gt=now)
+    )
 
 
 class Ticket(models.Model):

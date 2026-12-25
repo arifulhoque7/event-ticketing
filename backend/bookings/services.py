@@ -1,6 +1,6 @@
 """Holds, cancellations and expiry.
 
-Lock order, everywhere: rows by id, then bookings by id, then the payment.
+Lock order, everywhere: rows by id, then bookings by id, then the payment, then the event's version.
 """
 
 import hashlib
@@ -11,10 +11,10 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 
 from bookings import pricing, seat_rules
-from bookings.models import Booking, BookingSeat, SeatRefund
+from bookings.live import publish_seats
+from bookings.models import Booking, BookingSeat, SeatRefund, occupied
 from catalog.models import Event, Promotion, Row, Seat
 from common import clock
 
@@ -44,16 +44,11 @@ def lock_rows(row_ids: Iterable[int]) -> None:
     list(Row.objects.select_for_update().filter(pk__in=set(row_ids)).order_by("pk").values_list("pk"))
 
 
-def occupied(now: datetime) -> Q:
-    """Filter for BookingSeat: really occupied at `now`, whatever the worker has cleaned up so far."""
-    return Q(active=True) & (
-        Q(booking__status=Booking.Status.PAID)
-        | Q(booking__status=Booking.Status.HELD, booking__expires_at__gt=now)
-    )
+def release_expired_holds(seat_ids: Iterable[int], now: datetime) -> list[int]:
+    """Expire the overdue holds that still sit on these seats. The caller has locked the rows.
 
-
-def release_expired_holds(seat_ids: Iterable[int], now: datetime) -> None:
-    """Expire the overdue holds that still sit on these seats. The caller has locked the rows."""
+    Returns every seat that became free: an old hold can include seats the caller did not ask for.
+    """
     overdue = (
         Booking.objects.select_for_update()
         .filter(
@@ -63,14 +58,14 @@ def release_expired_holds(seat_ids: Iterable[int], now: datetime) -> None:
         )
         .order_by("pk")
     )
-    for booking in overdue:
-        expire(booking)
+    return [seat_id for booking in overdue for seat_id in expire(booking)]
 
 
-def expire(booking: Booking) -> None:
+def expire(booking: Booking) -> list[int]:
     booking.transition(Booking.Status.EXPIRED)
     booking.save(update_fields=["status"])
     booking.seats.update(active=False)
+    return list(booking.seats.values_list("seat_id", flat=True))
 
 
 def create_hold(
@@ -105,7 +100,7 @@ def _create_hold(customer, event, labels, coupon, idempotency_key, request_hash)
     if violations:
         raise HoldRejected(violations)
 
-    release_expired_holds([seat.pk for seat in seats], now)
+    released = release_expired_holds([seat.pk for seat in seats], now)
     quote = _quote(event, seats, coupon, now)
     booking = Booking.objects.create(
         customer=customer,
@@ -135,7 +130,39 @@ def _create_hold(customer, event, labels, coupon, idempotency_key, request_hash)
         )
         for priced in quote.seats
     )
+    publish_seats(event.pk, {*seat_ids.values(), *released})
     return booking, True
+
+
+def preview(event: Event, labels: Sequence[str], coupon: str) -> tuple[list[dict], pricing.Quote | None]:
+    """What a hold would answer right now. No locks and no promise: create_hold checks again."""
+    labels = sorted(set(labels))
+    now = clock.now()
+    seats = list(Seat.objects.filter(event=event, label__in=labels).select_related("row__section"))
+    violations = _find_violations(event, labels, seats, {seat.row_id for seat in seats}, now)
+    return [asdict(v) for v in violations], _quote(event, seats, coupon, now) if seats else None
+
+
+def find_best_seats(event: Event, section_id: int, count: int) -> list[str]:
+    """The best `count` free seats next to each other in a section, or an empty list."""
+    rows = defaultdict(list)
+    seats = Seat.objects.filter(event=event, row__section=section_id)
+    for row_id, label in seats.order_by("row__position", "number").values_list("row_id", "label"):
+        rows[row_id].append(label)
+    taken = set(
+        BookingSeat.objects.filter(occupied(clock.now()), seat__row__in=rows).values_list("seat__label", flat=True)
+    )
+    return seat_rules.best_together(list(rows.values()), taken, count, event.allow_pair_split)
+
+
+@transaction.atomic
+def release_hold(booking: Booking) -> None:
+    """The customer gives the seats back before the time is over."""
+    lock_rows(booking.seats.values_list("seat__row_id", flat=True))
+    booking = Booking.objects.select_for_update().get(pk=booking.pk)
+    if booking.status != Booking.Status.HELD:
+        raise CancelRejected("This hold is no longer open.")
+    publish_seats(booking.event_id, expire(booking))
 
 
 def _find_replay(customer, idempotency_key: str, request_hash: str) -> Booking | None:
@@ -181,7 +208,11 @@ def _find_violations(event, labels, seats, row_ids, now) -> list[Violation]:
     ]
     if lonely:
         violations.append(
-            Violation("LONELY_SEAT", lonely, f"This would leave a single free seat: {', '.join(lonely)}.")
+            Violation(
+                "LONELY_SEAT",
+                lonely,
+                f"This would leave a single free seat: {', '.join(lonely)}. Take it too, or move your seats by one.",
+            )
         )
     return violations
 
@@ -244,4 +275,5 @@ def cancel_seats(booking: Booking, labels: Sequence[str]) -> Booking:
     if len(cancelled) == len(active):
         booking.transition(Booking.Status.CANCELLED)
         booking.save(update_fields=["status"])
+    publish_seats(event.pk, [s.seat_id for s in cancelled])
     return booking

@@ -4,8 +4,9 @@ import secrets
 
 from django.db import transaction
 
-from bookings.models import Booking, BookingSeat
-from bookings.services import lock_rows, occupied, release_expired_holds
+from bookings.live import publish_seats
+from bookings.models import Booking, BookingSeat, occupied
+from bookings.services import lock_rows, release_expired_holds
 from bookings.tasks import issue_tickets
 from common import clock
 from gateway.services import create_charge
@@ -35,7 +36,7 @@ def start_payment(booking: Booking) -> Payment:
         amount_bdt=booking.payable_poisha // 100,
         created_at=now,
     )
-    create_charge(payment.ref, payment.amount_bdt)
+    create_charge(payment.ref, payment.amount_bdt, return_url=f"/checkout/{booking.pk}")
     return payment
 
 
@@ -105,31 +106,37 @@ def _apply(payment: Payment, event: dict) -> str:
             )
         return Outcome.AMOUNT_MISMATCH
 
-    problem = _claim_seats(booking, now)
+    problem, released = _claim_seats(booking, now)
     if problem:
         payment.transition(Payment.Status.REFUND_DUE, problem)
+        if released:
+            publish_seats(booking.event_id, released)
         return Outcome.REFUND_DUE
     payment.transition(Payment.Status.SUCCEEDED)
     booking.transition(Booking.Status.PAID)
     booking.paid_at = now
     booking.save(update_fields=["status", "paid_at"])
+    publish_seats(booking.event_id, {*booking.seats.values_list("seat_id", flat=True), *released})
     _queue_tickets(booking)
     return Outcome.APPLIED
 
 
-def _claim_seats(booking: Booking, now) -> str:
-    """Make sure the seats belong to this booking. Returns the reason when that is not possible."""
+def _claim_seats(booking: Booking, now) -> tuple[str, list[int]]:
+    """Make sure the seats belong to this booking.
+
+    Returns the reason when that is not possible, and the seats of other expired holds freed on the way.
+    """
     if booking.status not in (Booking.Status.HELD, Booking.Status.EXPIRED):
-        return f"The booking was already {booking.status} when this payment arrived."
+        return f"The booking was already {booking.status} when this payment arrived.", []
     if booking.status == Booking.Status.HELD:
-        return ""  # still ours: nobody has released the seats, even if the time is over
+        return "", []  # still ours: nobody has released the seats, even if the time is over
 
     seat_ids = list(booking.seats.values_list("seat_id", flat=True))
-    release_expired_holds(seat_ids, now)
+    released = release_expired_holds(seat_ids, now)
     if BookingSeat.objects.filter(occupied(now), seat__in=seat_ids).exists():
-        return "The payment arrived after the hold expired, and the seats belong to another booking."
+        return "The payment arrived after the hold expired, and the seats belong to another booking.", released
     booking.seats.update(active=True)
-    return ""
+    return "", released
 
 
 def _queue_tickets(booking: Booking) -> None:

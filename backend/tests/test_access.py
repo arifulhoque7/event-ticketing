@@ -2,6 +2,8 @@
 
 import pytest
 from django.core.management import call_command
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -68,11 +70,14 @@ def test_sign_in_needs_a_csrf_token_and_sets_an_httponly_cookie(event):
     assert client.post("/bookings/1/cancel", {"seats": ["C-1"]}, format="json").status_code == 403
 
 
-def test_booking_list_query_count_does_not_grow(event, customer, django_assert_num_queries):
+def test_booking_list_query_count_does_not_grow(event, customer):
+    counts = []
     for seats in (["C-1", "C-2"], ["D-1", "D-2"], ["G-1", "G-2", "G-3"]):
         hold(customer, event, seats)
-    with django_assert_num_queries(9):
-        assert len(customer.get("/bookings").json()["bookings"]) == 3
+        with CaptureQueriesContext(connection) as queries:
+            assert len(customer.get("/bookings").json()["bookings"]) == len(counts) + 1
+        counts.append(len(queries))
+    assert len(set(counts)) == 1
 
 
 @pytest.mark.django_db(transaction=True)
