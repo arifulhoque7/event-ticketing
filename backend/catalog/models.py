@@ -28,6 +28,7 @@ class Section(models.Model):
     name = models.CharField(max_length=60)
     price_poisha = models.PositiveBigIntegerField()
     position = models.PositiveSmallIntegerField()
+    seat_count = models.PositiveIntegerField(default=0)  # set once by load_venue, so reports need not count
 
     class Meta:
         ordering = ["position"]

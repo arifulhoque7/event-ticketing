@@ -40,9 +40,11 @@ def test_signature_of_the_example_in_the_brief():
 
 def test_success_pays_the_booking_and_issues_one_ticket_per_seat(held):
     booking, ref, amount = held
+    assert not BookingSeat.objects.filter(sold_at__isnull=False).exists()
     assert send_webhook(event_body(ref, amount)).status_code == 200
     assert status(booking) == "paid"
     assert Ticket.objects.count() == 2
+    assert set(BookingSeat.objects.values_list("sold_at", flat=True)) == {Booking.objects.get().paid_at}
 
 
 def test_tc16_same_event_three_times_in_parallel(held):
@@ -217,5 +219,5 @@ def test_database_refuses_a_second_active_seat(held, event):
     other.save()
     with pytest.raises(IntegrityError, match="seat_sold_once"), transaction.atomic():
         BookingSeat.objects.create(
-            booking=other, seat=seat.seat, price_poisha=0, early_bird_poisha=0, net_poisha=0
+            booking=other, seat=seat.seat, section=seat.section, price_poisha=0, early_bird_poisha=0, net_poisha=0
         )

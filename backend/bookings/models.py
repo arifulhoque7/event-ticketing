@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
-from catalog.models import Event, Seat
+from catalog.models import Event, Seat, Section
 
 
 class IllegalTransition(Exception):
@@ -26,7 +26,8 @@ class Booking(models.Model):
     }
 
     customer = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, related_name="bookings")
-    event = models.ForeignKey(Event, models.PROTECT, related_name="bookings")
+    # booking_list starts with event, so the usual index on the foreign key would be a second copy.
+    event = models.ForeignKey(Event, models.PROTECT, related_name="bookings", db_index=False)
     status = models.CharField(max_length=10, choices=Status, default=Status.HELD)
     idempotency_key = models.CharField(max_length=100)
     request_hash = models.CharField(max_length=64)
@@ -64,6 +65,15 @@ class Booking(models.Model):
         ]
         indexes = [
             models.Index(fields=["expires_at"], condition=Q(status="held"), name="booking_open_holds"),
+            # Reports: paid bookings of an event by payment time, answered from the index alone.
+            models.Index(
+                fields=["event", "paid_at"],
+                include=["id", "status", "payable_poisha"],
+                condition=Q(status__in=["paid", "cancelled"]),
+                name="booking_sales",
+            ),
+            # Booking list: date range, order and paging in one index.
+            models.Index(fields=["event", "held_at", "id"], name="booking_list"),
         ]
 
     def transition(self, to: str) -> None:
@@ -76,9 +86,12 @@ class Booking(models.Model):
 class BookingSeat(models.Model):
     booking = models.ForeignKey(Booking, models.PROTECT, related_name="seats")
     seat = models.ForeignKey(Seat, models.PROTECT, related_name="booking_seats")
+    # Copied from the seat's row, like the price: a report must not join every seat of the venue.
+    section = models.ForeignKey(Section, models.PROTECT, related_name="+", db_index=False)
     # True while this booking occupies the seat. An expired hold may still say True until
     # somebody releases it, so readers also check the booking's expires_at.
     active = models.BooleanField(default=True)
+    sold_at = models.DateTimeField(null=True)  # the booking's paid_at; empty while the seat is only held
     price_poisha = models.PositiveBigIntegerField()
     early_bird_poisha = models.PositiveBigIntegerField()
     net_poisha = models.PositiveBigIntegerField()
@@ -87,6 +100,12 @@ class BookingSeat(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["seat"], condition=Q(active=True), name="seat_sold_once"),
             models.UniqueConstraint(fields=["booking", "seat"], name="booking_seat_unique"),
+        ]
+        indexes = [
+            # Report: sold seats per section in a date range, counted from the index alone.
+            models.Index(
+                fields=["section", "sold_at"], condition=Q(active=True, sold_at__isnull=False), name="seat_sales"
+            ),
         ]
 
 

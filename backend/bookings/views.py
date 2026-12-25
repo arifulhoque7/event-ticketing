@@ -3,6 +3,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.models import User
 from accounts.permissions import IsCustomer
 from bookings import pricing, services
 from bookings.live import seat_states
@@ -30,8 +31,10 @@ def own_booking(request, booking_id: int) -> Booking:
 
 class EventsView(APIView):
     def get(self, request):
-        events = visible_events(request.user).order_by("starts_at", "pk")[:100]
-        return Response({"events": [event_json(event) for event in events]})
+        events = visible_events(request.user).order_by("starts_at", "pk")
+        if request.user.role == User.Role.CUSTOMER:
+            events = events.filter(starts_at__gt=clock.now())
+        return Response({"events": [event_json(event) for event in events[:100]]})
 
 
 def event_json(event: Event) -> dict:

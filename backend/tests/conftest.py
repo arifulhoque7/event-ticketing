@@ -81,7 +81,10 @@ def sell(event: Event, seats: Sequence[str]) -> Booking:
         ),
     )
     for seat in Seat.objects.filter(event=event, label__in=seats):
-        BookingSeat.objects.create(booking=booking, seat=seat, price_poisha=0, early_bird_poisha=0, net_poisha=0)
+        BookingSeat.objects.create(
+            booking=booking, seat=seat, section=seat.row.section, sold_at=clock.now(),
+            price_poisha=0, early_bird_poisha=0, net_poisha=0
+        )
     return booking
 
 

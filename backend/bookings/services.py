@@ -101,7 +101,7 @@ def _create_hold(customer, event, labels, coupon, idempotency_key, request_hash)
         raise HoldRejected(violations)
 
     released = release_expired_holds([seat.pk for seat in seats], now)
-    quote = _quote(event, seats, coupon, now)
+    quote = quote_seats(event, seats, coupon, now)
     booking = Booking.objects.create(
         customer=customer,
         event=event,
@@ -119,18 +119,19 @@ def _create_hold(customer, event, labels, coupon, idempotency_key, request_hash)
         vat_poisha=quote.vat,
         payable_poisha=quote.payable,
     )
-    seat_ids = {seat.label: seat.pk for seat in seats}
+    by_label = {seat.label: seat for seat in seats}
     BookingSeat.objects.bulk_create(
         BookingSeat(
             booking=booking,
-            seat_id=seat_ids[priced.label],
+            seat=by_label[priced.label],
+            section=by_label[priced.label].row.section,
             price_poisha=priced.price,
             early_bird_poisha=priced.early_bird,
             net_poisha=priced.net,
         )
         for priced in quote.seats
     )
-    publish_seats(event.pk, {*seat_ids.values(), *released})
+    publish_seats(event.pk, {*(seat.pk for seat in seats), *released})
     return booking, True
 
 
@@ -140,7 +141,7 @@ def preview(event: Event, labels: Sequence[str], coupon: str) -> tuple[list[dict
     now = clock.now()
     seats = list(Seat.objects.filter(event=event, label__in=labels).select_related("row__section"))
     violations = _find_violations(event, labels, seats, {seat.row_id for seat in seats}, now)
-    return [asdict(v) for v in violations], _quote(event, seats, coupon, now) if seats else None
+    return [asdict(v) for v in violations], quote_seats(event, seats, coupon, now) if seats else None
 
 
 def find_best_seats(event: Event, section_id: int, count: int) -> list[str]:
@@ -217,7 +218,7 @@ def _find_violations(event, labels, seats, row_ids, now) -> list[Violation]:
     return violations
 
 
-def _quote(event: Event, seats: Sequence[Seat], coupon: str, at: datetime) -> pricing.Quote:
+def quote_seats(event: Event, seats: Sequence[Seat], coupon: str, at: datetime) -> pricing.Quote:
     """Load the rules of this event from the database and hand them to the pure price function."""
     return pricing.price_booking(
         [

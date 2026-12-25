@@ -26,19 +26,25 @@ def load_venue(data: dict) -> Event:
     )
 
     sections: dict[str, Section] = {}
-    row_position = 0
+    rows: list[Row] = []
+    seats: list[Seat] = []
     for position, item in enumerate(data["sections"]):
         section = Section.objects.create(
-            event=event, name=item["name"], price_poisha=item["price_bdt"] * 100, position=position
+            event=event,
+            name=item["name"],
+            price_poisha=item["price_bdt"] * 100,
+            position=position,
+            seat_count=len(item["rows"]) * item["seats_per_row"],
         )
         sections[section.name] = section
         for label in item["rows"]:
-            row = Row.objects.create(event=event, section=section, label=label, position=row_position)
-            row_position += 1
-            Seat.objects.bulk_create(
-                Seat(event=event, row=row, number=n, label=f"{label}-{n}")
-                for n in range(1, item["seats_per_row"] + 1)
-            )
+            row = Row(event=event, section=section, label=label, position=len(rows))
+            rows.append(row)
+            seats += [
+                Seat(event=event, row=row, number=n, label=f"{label}-{n}") for n in range(1, item["seats_per_row"] + 1)
+            ]
+    Row.objects.bulk_create(rows, batch_size=5_000)
+    Seat.objects.bulk_create(seats, batch_size=5_000)
 
     for priority, item in enumerate(data["promotions"]):
         promotion = Promotion.objects.create(

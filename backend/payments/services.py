@@ -116,6 +116,7 @@ def _apply(payment: Payment, event: dict) -> str:
     booking.transition(Booking.Status.PAID)
     booking.paid_at = now
     booking.save(update_fields=["status", "paid_at"])
+    booking.seats.update(sold_at=now)
     publish_seats(booking.event_id, {*booking.seats.values_list("seat_id", flat=True), *released})
     _queue_tickets(booking)
     return Outcome.APPLIED

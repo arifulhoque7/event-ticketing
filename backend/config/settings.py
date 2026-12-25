@@ -18,6 +18,7 @@ INSTALLED_APPS = [
     "bookings",
     "payments",
     "gateway",
+    "reports",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
