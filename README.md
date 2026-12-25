@@ -123,6 +123,8 @@ Every seat change raises the event's version by one, in the same transaction. Th
 
 **Changes of one event commit one after another.** Raising the version locks the event row until the commit. That keeps the numbers in order, and it limits how many holds per second one event can take.
 
+**shadcn/ui for the controls, our own code for the hall.** The buttons, cards and dialogs are copied into `frontend/src/components/ui`, so they can be read and changed. No library draws a seat map, so `SeatGrid.tsx` is ours.
+
 **Rejected webhooks are only logged.** A webhook with a bad signature changes nothing, so it is not stored. Every correctly signed delivery is stored, repeats included.
 
 ## Unfinished
