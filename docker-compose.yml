@@ -12,10 +12,13 @@ x-backend: &backend
     PAYMENT_WEBHOOK_URL: http://api:8000/webhooks/payment
     GATEWAY_DELAY_SECONDS: ${GATEWAY_DELAY_SECONDS:-540}
     DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+    DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,api}
 
 services:
   db:
     image: postgres:17-alpine
+    # The default of 4 is for spinning disks and makes the planner avoid indexes. This is the usual SSD value.
+    command: postgres -c random_page_cost=1.1
     environment:
       POSTGRES_DB: ticketing
       POSTGRES_USER: ticketing
@@ -38,7 +41,7 @@ services:
     command: >
       sh -c "python manage.py migrate --noinput && python manage.py seed &&
       exec uvicorn config.asgi:application --host 0.0.0.0 --port 8000"
-    ports: ["8000:8000"]
+    ports: ["${API_PORT:-8000}:8000"]
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -46,6 +49,7 @@ services:
       test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"
       interval: 3s
       retries: 40
+      start_period: 120s # the first start also migrates and seeds; slow computers need time
 
   worker:
     <<: *backend
@@ -56,7 +60,7 @@ services:
 
   web:
     build: ./frontend
-    ports: ["3000:80"]
+    ports: ["${WEB_PORT:-3000}:80"]
     depends_on:
       api: {condition: service_healthy}
 

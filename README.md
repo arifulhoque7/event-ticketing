@@ -4,6 +4,8 @@ Customers hold seats for a few minutes, pay through a fake gateway and get ticke
 
 ## Run it
 
+You need Docker with Compose 2.20 or newer (Docker Desktop 4.22 or newer), and nothing else. It runs on Windows, macOS and Linux, on Intel/AMD and ARM processors.
+
 ```bash
 docker compose up --build
 ```
@@ -26,6 +28,15 @@ Run all tests, backend and frontend:
 The late button of the fake gateway waits 9 minutes. For a quick try, start with `GATEWAY_DELAY_SECONDS=20 docker compose up`.
 
 Load a different venue: copy `backend/catalog/fixtures/dhaka_winter_concert.json`, change it, and run `python manage.py load_venue <file>` in the `api` container. Sections, rows, prices, limits, fees, promotions and refund tiers all come from that file.
+
+If something does not start:
+
+| Problem | Solution |
+|---|---|
+| "port is already allocated" | put `WEB_PORT=3001` or `API_PORT=8001` into a file named `.env`, and start again |
+| You want to open the app from a phone in the same network | put `DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,api,192.168.0.10` into `.env`, with the address of your computer |
+| You want to start with fresh data | `docker compose down -v`, then start again |
+| `./test.sh` does not run in Windows PowerShell | use Git Bash or WSL, or run the three commands in the file by hand |
 
 ## Architecture
 
@@ -101,9 +112,13 @@ erDiagram
 | `one_pending_payment_per_booking` | two open payments for one booking |
 | one-to-one `ticket` and `seat_refund` to `booking_seat` | a second ticket or refund for the same seat |
 | `booking_status_valid`, `booking_paid_at_matches_status` | an unknown status, or "paid" without a payment time |
+| `seat_sales`, `booking_sales`, `booking_list`: indexes | slow reports; [PERFORMANCE.md](PERFORMANCE.md) explains them |
+| `user_email_lower_case` | two accounts that differ only in upper and lower case |
 | `booking_open_holds`: index on `expires_at` where held | a full scan when old holds are cleaned up |
 
 Every write takes its locks in the same order: seat rows by id, bookings by id, payment, event version. That order prevents deadlocks.
+
+Other documents: [ANSWERS.md](ANSWERS.md), [PERFORMANCE.md](PERFORMANCE.md) and [REVIEW.md](REVIEW.md).
 
 ## Seat map
 
@@ -129,9 +144,8 @@ Every seat change raises the event's version by one, in the same transaction. Th
 
 ## Unfinished
 
-- Part F: the 200,000 booking command, the measurements and PERFORMANCE.md. The report endpoints work but are not tuned yet
-- Part G: REVIEW.md
-- DECISIONS.md and ANSWERS.md
+- DECISIONS.md
+- The browser half of TC-21 is tested with a simulated socket, not with two real browsers in the automated tests
 
 ## Hours spent
 
