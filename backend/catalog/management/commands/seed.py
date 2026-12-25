@@ -13,7 +13,6 @@ from common import clock
 from payments.services import receive_event, start_payment
 
 FIXTURES = Path(venue.__file__).parent / "fixtures"
-PASSWORD = "ticket-demo-2026"  # test accounts only
 
 
 class Command(BaseCommand):
@@ -24,8 +23,9 @@ class Command(BaseCommand):
         if Event.objects.exists():
             self.stdout.write("Already seeded.")
             return
-        User.objects.create_user("organizer@example.com", PASSWORD, User.Role.ORGANIZER)
-        customer = User.objects.create_user("customer@example.com", PASSWORD)
+        # Test accounts only: the password is the email address.
+        User.objects.create_user("organizer@example.com", "organizer@example.com", User.Role.ORGANIZER)
+        customer = User.objects.create_user("customer@example.com", "customer@example.com")
         event = venue.load_venue(json.loads((FIXTURES / "dhaka_winter_concert.json").read_text()))
 
         # The seed bookings go through the real hold and payment code, at the time the brief gives.

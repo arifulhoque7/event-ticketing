@@ -12,8 +12,8 @@ Then open http://localhost:3000. This starts PostgreSQL, Redis, the API, the wor
 
 | Test account | Email | Password |
 |---|---|---|
-| Customer | `customer@example.com` | `ticket-demo-2026` |
-| Organizer | `organizer@example.com` | `ticket-demo-2026` |
+| Customer | `customer@example.com` | `customer@example.com` |
+| Organizer | `organizer@example.com` | `organizer@example.com` |
 
 The seed bookings are dated 30 December 2026 to 10 January 2027. Choose those days in the organizer dashboard to see them.
 
