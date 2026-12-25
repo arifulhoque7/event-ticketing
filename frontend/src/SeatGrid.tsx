@@ -1,12 +1,13 @@
+import { Check, Ellipsis, X } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 import type { Section } from "./api";
 import { money } from "./format";
 
 export type ShownState = "free" | "held" | "sold" | "selected";
-const MARK: Record<ShownState, string> = { free: "", held: "…", sold: "×", selected: "✓" };
+const MARK = { free: null, held: <Ellipsis />, sold: <X />, selected: <Check /> };
 const SAY: Record<ShownState, string> = {
   free: "free",
-  held: "on hold for somebody else",
+  held: "reserved by somebody else",
   sold: "sold",
   selected: "selected",
 };
@@ -40,9 +41,9 @@ export function SeatGrid({ section, stateOf, onToggle }: Props) {
   };
 
   return (
-    <div className="grid" role="group" aria-label={`${section.name} seats. Use the arrow keys to move.`} onKeyDown={move}>
+    <div className="overflow-x-auto overscroll-x-contain py-1.5 pr-4 lg:grid lg:justify-center" role="group" aria-label={`${section.name} seats. Use the arrow keys to move.`} onKeyDown={move}>
       {section.rows.map((row, r) => (
-        <div className="row" key={row.label}>
+        <div className="mb-1 flex w-max gap-1" key={row.label}>
           <span className="row-label" aria-hidden="true">
             {row.label}
           </span>
@@ -53,7 +54,8 @@ export function SeatGrid({ section, stateOf, onToggle }: Props) {
               <button
                 key={seat.label}
                 type="button"
-                className={`seat ${state}`}
+                className="seat"
+                data-state={state}
                 data-at={`${r}-${s}`}
                 data-seat={seat.label}
                 tabIndex={cursor.row === r && cursor.seat === s ? 0 : -1}
@@ -64,7 +66,7 @@ export function SeatGrid({ section, stateOf, onToggle }: Props) {
                 onClick={() => !blocked && onToggle(seat.label)}
               >
                 <span className="seat-number">{seat.number}</span>
-                <span className="seat-mark">{MARK[state]}</span>
+                {MARK[state]}
               </button>
             );
           })}
@@ -76,13 +78,13 @@ export function SeatGrid({ section, stateOf, onToggle }: Props) {
 
 export function Legend() {
   return (
-    <ul className="legend" aria-label="Meaning of the seat marks">
+    <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 px-4 text-sm" aria-label="Meaning of the seat marks">
       {(["free", "selected", "held", "sold"] as const).map((state) => (
-        <li key={state}>
-          <span className={`seat sample ${state}`} aria-hidden="true">
-            <span className="seat-mark">{MARK[state]}</span>
+        <li key={state} className="flex items-center gap-2">
+          <span className="seat size-6!" data-state={state} aria-hidden="true">
+            {MARK[state]}
           </span>
-          {{ free: "Free", selected: "Yours", held: "On hold", sold: "Sold" }[state]}
+          {{ free: "Free", selected: "Yours", held: "Reserved", sold: "Sold" }[state]}
         </li>
       ))}
     </ul>

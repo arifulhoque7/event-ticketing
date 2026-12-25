@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { CalendarDays, ChevronDown, Tag, X } from "lucide-react";
+import { useLocation, useNavigate } from "react-router";
 import { ApiError, type Booking, errorText, get, post, type Preview } from "../api";
 import { dateTime, minutesSeconds, money, seatList } from "../format";
 import { useLiveSeats, useServerNow } from "../hooks";
 import { currentState } from "../liveSeats";
 import { Legend, SeatGrid } from "../SeatGrid";
-import { Notice, PriceBreakdown } from "../ui";
+import { Button } from "../components/ui/button";
+import { Card, CardContent } from "../components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/ui/collapsible";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Loading, Notice, Page, PriceBreakdown } from "../ui";
 
 // crypto.randomUUID only exists on https and localhost; this also works on a phone in the local network
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -84,14 +90,12 @@ export function SeatMapPage({ id }: { id: number }) {
   }, [map, seats, now]);
 
   if (status === "failed")
-    return <Notice kind="error" text="This event is not available to you." action="See all events" onAction={() => navigate("/")} />;
-  if (!map)
     return (
-      <div className="page" aria-busy="true">
-        <p>Loading the seat map…</p>
-        <div className="grid-ghost" aria-hidden="true" />
-      </div>
+      <Page>
+        <Notice kind="error" text="This event is not available to you." action="See all events" onAction={() => navigate("/")} />
+      </Page>
     );
+  if (!map) return <Loading what="the seat map" />;
 
   const { event } = map;
   const section = map.sections.find((s) => s.id === sectionId) ?? map.sections[0];
@@ -141,50 +145,58 @@ export function SeatMapPage({ id }: { id: number }) {
   };
 
   return (
-    <div className="hall">
-      <header className="hall-head">
-        <h1>{event.name}</h1>
-        <p>
+    <div className="mx-auto max-w-6xl gap-x-8 lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:px-4 lg:pb-10">
+      <header className="grid gap-1.5 px-4 py-4 lg:col-span-2 lg:gap-2 lg:px-0 lg:py-8">
+        <h1 className="max-sm:text-2xl">{event.name}</h1>
+        <p className="flex items-center gap-2 max-sm:text-sm">
+          <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
           {dateTime(event.starts_at, event.timezone)}
-          {map.promotions.map((p) => (
-            <span key={p.name} className="promo">
-              {p.name}: {p.rate_bps / 100}% off{p.sections.length > 0 && ` ${seatList(p.sections)}`}
-              {p.min_seats > 1 && ` for ${p.min_seats} or more seats`}
-              {p.ends_at && ` until ${dateTime(p.ends_at, event.timezone)}`}
-            </span>
-          ))}
         </p>
+        <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          {map.promotions.map((p) => (
+            <li key={p.name} className="flex gap-2">
+              <Tag aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span>
+                <strong>{p.name}:</strong> {p.rate_bps / 100}% off{p.sections.length > 0 && ` ${seatList(p.sections)}`}
+                {p.min_seats > 1 && ` for ${p.min_seats} or more seats`}
+                {p.ends_at && ` until ${dateTime(p.ends_at, event.timezone)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
       </header>
 
-      <div className="hall-map">
-        <div className="live" role="status">
+      <div className="grid min-w-0 content-start gap-4">
+        <div className="grid gap-3 px-4 empty:hidden lg:px-0">
           {status === "reconnecting" && (
             <Notice kind="info" text="Connection lost. The map may be out of date; it corrects itself when you are back online." />
           )}
+          {myHold && (
+            <Notice
+              kind="info"
+              text={`You have seats waiting for payment, ${minutesSeconds(Date.parse(myHold.expires_at) - now)} left.`}
+              action="Go to checkout"
+              onAction={() => navigate(`/checkout/${myHold.booking}`)}
+            />
+          )}
+          {started && <Notice kind="info" text="This event has started. Seats are no longer for sale." />}
+          {soldOut && !started && (
+            <Notice kind="info" text="Every seat is taken right now. Reserved seats may come back within minutes." />
+          )}
         </div>
-        {myHold && (
-          <Notice
-            kind="info"
-            text={`You already hold seats for ${minutesSeconds(Date.parse(myHold.expires_at) - now)} more.`}
-            action="Go to checkout"
-            onAction={() => navigate(`/checkout/${myHold.booking}`)}
-          />
-        )}
-        {started && <Notice kind="info" text="This event has started. Seats are no longer for sale." />}
-        {soldOut && !started && <Notice kind="info" text="Every seat is taken right now. Seats on hold may come back within minutes." />}
 
-        <div className="sections" role="group" aria-label="Sections">
+        <div className="flex gap-2 overflow-x-auto px-4 py-1 lg:px-0" role="group" aria-label="Sections">
           {map.sections.map((s) => (
             <button
               key={s.id}
-              className="section-tab"
+              className="grid min-w-26 flex-1 rounded-xl border bg-card px-3 py-2 text-left text-sm transition-colors hover:border-foreground aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
               aria-pressed={s.id === section?.id}
               onClick={() => {
                 setSectionId(s.id);
                 document.getElementById(`section-${s.id}`)?.scrollIntoView({ block: "nearest" });
               }}
             >
-              <strong>{s.name}</strong>
+              <strong className="text-base">{s.name}</strong>
               <span>{money(s.price_poisha)}</span>
               <span>{free.get(s.id)} free</span>
             </button>
@@ -192,82 +204,112 @@ export function SeatMapPage({ id }: { id: number }) {
         </div>
 
         {section && (
-          <div className="together" role="group" aria-label={`Find seats together in ${section.name}`}>
-            <span>Find seats together in {section.name}</span>
-            <div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 lg:px-0" role="group" aria-label={`Find seats together in ${section.name}`}>
+            <span className="text-sm">Find seats together in {section.name}</span>
+            <div className="flex flex-wrap gap-1.5">
               {Array.from({ length: event.max_seats }, (_, i) => i + 1).map((n) => (
-                <button key={n} onClick={() => findTogether(n)} disabled={started} aria-label={`${n} together in ${section.name}`}>
+                <Button
+                  key={n}
+                  variant="outline"
+                  className="size-11 rounded-full border-input bg-card px-0 text-base hover:bg-accent"
+                  onClick={() => findTogether(n)}
+                  disabled={started}
+                  aria-label={`${n} together in ${section.name}`}
+                >
                   {n}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
         )}
 
-        <div className="stage" aria-hidden="true">
-          Stage
+        <div className="hall grid gap-3 pb-6 lg:gap-5 lg:rounded-xl">
+          <div className="stage" aria-hidden="true">
+            Stage
+          </div>
+          {map.sections.map((s) => (
+            <section key={s.id} id={`section-${s.id}`} className={s.id === section?.id ? "min-w-0" : "min-w-0 max-lg:hidden"}>
+              <h2 className="mb-1 px-4 text-white lg:text-center">
+                {s.name} <span className="font-normal text-hall-text">{money(s.price_poisha)}</span>
+              </h2>
+              <SeatGrid
+                section={s}
+                onToggle={toggle}
+                stateOf={(label) => (selected.includes(label) ? "selected" : currentState(seats.get(label), now))}
+              />
+            </section>
+          ))}
+          <Legend />
         </div>
-        {map.sections.map((s) => (
-          <section key={s.id} id={`section-${s.id}`} className={s.id === section?.id ? "block current" : "block"}>
-            <h2>
-              {s.name} <small>{money(s.price_poisha)}</small>
-            </h2>
-            <SeatGrid
-              section={s}
-              onToggle={toggle}
-              stateOf={(label) => (selected.includes(label) ? "selected" : currentState(seats.get(label), now))}
-            />
-          </section>
-        ))}
-        <Legend />
       </div>
 
-      <aside className="tray" aria-label="Your selection">
-        <h2>Your seats</h2>
-        <div aria-live="polite">{lost && <Notice kind="error" text={lost + (selected.length && lost.includes("taken") ? " Your other seats are still selected." : "")} />}</div>
-        {selected.length === 0 ? (
-          <p className="empty">Tap a free seat, or let us find seats together. Up to {event.max_seats} per booking.</p>
-        ) : (
-          <>
-            <ul className="chips">
-              {selected.map((label) => (
-                <li key={label}>
-                  <button onClick={() => toggle(label)} aria-label={`Remove seat ${label}`}>
-                    {label} <span aria-hidden="true">×</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {violations.map((v) => (
-              <Notice key={v.rule} kind="error" text={v.message} />
-            ))}
-            {previewError && <Notice kind="error" text={previewError} />}
-            <details className="more">
-              <summary>
-                <span>Price details and coupon</span>
-                <strong>{preview?.price ? money(preview.price.payable_poisha) : "…"}</strong>
-              </summary>
-              <label>
-                Coupon code
-                <input
-                  value={coupon}
-                  maxLength={40}
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  onChange={(e) => setCoupon(e.target.value.toUpperCase())}
+      <aside aria-label="Your selection" className="sticky bottom-0 z-10 lg:top-4 lg:bottom-auto lg:self-start">
+        <Card className="max-h-[65vh] overflow-y-auto rounded-none border-t-4 border-t-marigold shadow-[0_-8px_24px_rgb(18_38_63/0.12)] max-lg:[--card-spacing:--spacing(3)] lg:max-h-[calc(100vh-2rem)] lg:rounded-xl lg:shadow-none">
+          <CardContent className="grid gap-3 text-base">
+            <h2 className="max-lg:sr-only">Your seats</h2>
+            <div aria-live="polite" className="empty:hidden">
+              {lost && (
+                <Notice
+                  kind="error"
+                  text={lost + (selected.length && lost.includes("taken") ? " Your other seats are still selected." : "")}
                 />
-              </label>
-              {preview?.price && <PriceBreakdown price={preview.price} coupon={coupon.trim()} />}
-            </details>
-            {error && <Notice kind="error" text={error} />}
-            <button className="primary" onClick={hold} disabled={holding || started || violations.length > 0}>
-              {holding ? "Holding…" : `Hold ${selected.length} ${selected.length > 1 ? "seats" : "seat"} for ${event.hold_minutes} minutes`}
-            </button>
-          </>
-        )}
-        <p className="hint">
-          <Link to="/bookings">My bookings</Link>
-        </p>
+              )}
+            </div>
+            {selected.length === 0 ? (
+              <p>Tap a free seat, or let us find seats together. Up to {event.max_seats} per booking.</p>
+            ) : (
+              <>
+                <ul className="flex flex-wrap gap-1.5" aria-label="Selected seats">
+                  {selected.map((label) => (
+                    <li key={label}>
+                      <Button
+                        size="sm"
+                        className="bg-marigold font-bold text-foreground hover:bg-marigold/80"
+                        onClick={() => toggle(label)}
+                        aria-label={`Remove seat ${label}`}
+                      >
+                        {label} <X aria-hidden="true" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                {violations.map((v) => (
+                  <Notice key={v.rule} kind="error" text={v.message} />
+                ))}
+                {previewError && <Notice kind="error" text={previewError} />}
+                <Collapsible defaultOpen={window.innerWidth >= 1024} className="grid grid-cols-[1fr_auto] items-center gap-x-3 lg:grid-cols-1 lg:gap-y-3">
+                  <CollapsibleTrigger className="group flex justify-between gap-x-3 py-1 text-left max-lg:flex-col-reverse lg:items-center">
+                    <span className="flex items-center gap-1 text-sm">
+                      Details and coupon
+                      <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
+                    </span>
+                    <strong className="text-lg whitespace-nowrap" data-testid="payable">
+                      {preview?.price ? money(preview.price.payable_poisha) : "…"}
+                    </strong>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="grid gap-4 max-lg:order-last max-lg:col-span-2 max-lg:pt-3">
+                    <div className="grid gap-2">
+                      <Label htmlFor="coupon">Coupon code</Label>
+                      <Input
+                        id="coupon"
+                        value={coupon}
+                        maxLength={40}
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        onChange={(e) => setCoupon(e.target.value.toUpperCase())}
+                      />
+                    </div>
+                    {preview?.price && <PriceBreakdown price={preview.price} coupon={coupon.trim()} />}
+                  </CollapsibleContent>
+                  <Button size="lg" onClick={hold} disabled={holding || started || violations.length > 0}>
+                    {holding ? "One moment…" : "Continue to checkout"}
+                  </Button>
+                </Collapsible>
+                {error && <Notice kind="error" text={error} />}
+              </>
+            )}
+          </CardContent>
+        </Card>
       </aside>
     </div>
   );
