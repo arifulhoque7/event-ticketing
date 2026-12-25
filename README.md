@@ -8,18 +8,22 @@ Customers hold seats for a few minutes, pay through a fake gateway and get ticke
 docker compose up --build
 ```
 
-This starts PostgreSQL, Redis, the API on http://localhost:8000 and the worker, and loads the seed data. No `.env` file is needed on a local machine. For anything else, copy `.env.example` to `.env` and set your own secrets.
+Then open http://localhost:3000. This starts PostgreSQL, Redis, the API, the worker and the web app, and loads the seed data. The API also listens on http://localhost:8000. No `.env` file is needed on a local machine. For anything else, copy `.env.example` to `.env` and set your own secrets.
 
 | Test account | Email | Password |
 |---|---|---|
 | Customer | `customer@example.com` | `ticket-demo-2026` |
 | Organizer | `organizer@example.com` | `ticket-demo-2026` |
 
-Run all tests:
+The seed bookings are dated 30 December 2026 to 10 January 2027. Choose those days in the organizer dashboard to see them.
+
+Run all tests, backend and frontend:
 
 ```bash
-docker compose run --rm api pytest
+./test.sh
 ```
+
+The late button of the fake gateway waits 9 minutes. For a quick try, start with `GATEWAY_DELAY_SECONDS=20 docker compose up`.
 
 Load a different venue: copy `backend/catalog/fixtures/dhaka_winter_concert.json`, change it, and run `python manage.py load_venue <file>` in the `api` container. Sections, rows, prices, limits, fees, promotions and refund tiers all come from that file.
 
@@ -27,17 +31,22 @@ Load a different venue: copy `backend/catalog/fixtures/dhaka_winter_concert.json
 
 ```mermaid
 flowchart LR
-  Browser -->|REST, session cookie| API[API: Django + DRF]
+  Browser[Browser: React] -->|page, REST, WebSocket| Web[nginx]
+  Web -->|REST and WebSocket, session cookie| API[API: Django, DRF, Channels]
   API --> DB[(PostgreSQL)]
   API -->|queue| Redis[(Redis)]
   Redis --> Worker[Worker: Celery]
   Worker --> DB
+  API -->|seat changes| Redis
+  Redis -->|seat changes| API
   Browser -->|pay page| Gateway[Fake gateway]
   Gateway -->|queue| Redis
   Worker -->|signed webhook| API
 ```
 
-PostgreSQL is the only source of truth. Redis carries jobs and counts requests for the rate limits. The fake gateway runs in the same Django process, but it has its own table and reaches bookings only through the signed webhook.
+PostgreSQL is the only source of truth. Redis carries jobs and seat changes, and counts requests for the rate limits. The fake gateway runs in the same Django process, but it has its own table and reaches bookings only through the signed webhook.
+
+nginx puts the page, the API and the socket on one origin, so the session cookie works without CORS.
 
 The code has three layers. Views read the request and write the answer. `services.py` files own the transactions and locks. The rules in `seat_rules.py`, `pricing.py` and `signature.py` are pure functions without a database or a clock.
 
@@ -46,12 +55,21 @@ The code has three layers. Views read the request and write the answer. `service
 | Request | Who | What |
 |---|---|---|
 | `GET /auth/me`, `POST /auth/login`, `POST /auth/logout` | anyone | session sign-in; `/auth/me` also sets the CSRF cookie |
+| `GET /events`, `GET /events/{id}/seat-map` | signed in | events and the full seat map; organizers see only their own |
+| `POST /events/{id}/preview` | customer | price and rule check of a selection, holds nothing |
+| `GET /events/{id}/best-seats` | customer | the best free seats together in a section |
+| `WS /ws/events/{id}` | signed in | seat changes, each with a version number |
 | `POST /holds` | customer | hold seats, needs an `Idempotency-Key` header |
 | `GET /bookings`, `GET /bookings/{id}` | customer | own bookings |
 | `POST /bookings/{id}/payments` | customer | start a payment, returns the pay page |
+| `POST /bookings/{id}/release` | customer | give a hold back before it ends |
 | `POST /bookings/{id}/cancel` | customer | cancel some or all seats |
 | `GET /organizer/events/{id}/payment-problems` | organizer | wrong amounts and refunds to make |
+| `GET /organizer/events/{id}/summary` | organizer | revenue per day, seats per section, refunds |
+| `GET /organizer/events/{id}/bookings` | organizer | booking list with search, filters and pages |
 | `POST /webhooks/payment` | gateway | signed payment events |
+
+In the browser these paths start with `/api`.
 
 All amounts in JSON are integer poisha, except the gateway's own `amount`, which is whole BDT.
 
@@ -85,7 +103,15 @@ erDiagram
 | `booking_status_valid`, `booking_paid_at_matches_status` | an unknown status, or "paid" without a payment time |
 | `booking_open_holds`: index on `expires_at` where held | a full scan when old holds are cleaned up |
 
-Every write takes its locks in the same order: seat rows by id, bookings by id, payment. That order prevents deadlocks.
+Every write takes its locks in the same order: seat rows by id, bookings by id, payment, event version. That order prevents deadlocks.
+
+## Seat map
+
+| Phone | Desktop |
+|---|---|
+| ![Seat map on a phone](docs/seat-map-mobile.png) | ![Seat map on a desktop](docs/seat-map-desktop.png) |
+
+Every seat change raises the event's version by one, in the same transaction. The browser loads the full map again when a number is missing, when a ping answer shows a newer version, and after every reconnect. A held seat carries its end time, so open maps free it at that second without a message.
 
 ## Trade-offs
 
@@ -93,12 +119,15 @@ Every write takes its locks in the same order: seat rows by id, bookings by id, 
 
 **A hold locks whole seat rows.** The lonely-seat rule depends on the neighbours, so locking only the requested seats is not enough. Two customers in the same row wait for each other for the length of one short transaction.
 
+**A missed change reloads the whole map.** Replaying only the missed changes would send less data, but it needs a stored log of changes. The full map of this venue is one small request.
+
+**Changes of one event commit one after another.** Raising the version locks the event row until the commit. That keeps the numbers in order, and it limits how many holds per second one event can take.
+
 **Rejected webhooks are only logged.** A webhook with a bad signature changes nothing, so it is not stored. Every correctly signed delivery is stored, repeats included.
 
 ## Unfinished
 
-- Part D: seat map, checkout, booking and organizer screens, and the WebSocket
-- Part F: the 200,000 booking command, reports and PERFORMANCE.md
+- Part F: the 200,000 booking command, the measurements and PERFORMANCE.md. The report endpoints work but are not tuned yet
 - Part G: REVIEW.md
 - DECISIONS.md and ANSWERS.md
 
