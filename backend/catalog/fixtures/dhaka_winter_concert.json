@@ -1,0 +1,26 @@
+{
+  "organizer": "organizer@example.com",
+  "name": "Dhaka Winter Concert",
+  "starts_at": "2027-01-15T19:00:00+06:00",
+  "timezone": "Asia/Dhaka",
+  "hold_minutes": 8,
+  "max_seats_per_booking": 6,
+  "service_fee": {"rate_bps": 250, "min_bdt": 40, "max_bdt": 150},
+  "vat_bps": 500,
+  "sections": [
+    {"name": "VIP", "price_bdt": 3500, "rows": ["A", "B"], "seats_per_row": 10},
+    {"name": "GOLD", "price_bdt": 2250, "rows": ["C", "D", "E", "F"], "seats_per_row": 12},
+    {"name": "SILVER", "price_bdt": 1275, "rows": ["G", "H", "J", "K", "L", "M"], "seats_per_row": 15}
+  ],
+  "promotions": [
+    {"code": "P1", "name": "Early bird", "kind": "seat", "rate_bps": 1200,
+     "sections": ["GOLD", "SILVER"], "ends_at": "2027-01-01T00:00:00+06:00"},
+    {"code": "P2", "name": "Group", "kind": "booking", "rate_bps": 800, "min_seats": 4},
+    {"code": "P3", "name": "Coupon STAGE15", "kind": "booking", "rate_bps": 1500, "coupon_code": "STAGE15",
+     "min_subtotal_bdt": 5000, "cap_bdt": 600, "ends_at": "2027-01-10T00:00:00+06:00"}
+  ],
+  "refund_tiers": [
+    {"min_hours_before": 72, "rate_bps": 9000},
+    {"min_hours_before": 24, "rate_bps": 5000}
+  ]
+}
