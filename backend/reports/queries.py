@@ -27,7 +27,7 @@ def sales_per_day(event: Event, first: date, last: date) -> list[dict]:
         Booking.objects.filter(event=event, status__in=SOLD, paid_at__gte=start, paid_at__lt=end)
         .annotate(day=TruncDate("paid_at", tzinfo=ZoneInfo(event.timezone)))
         .values("day")
-        .annotate(revenue=Sum("payable_poisha"), bookings=Count("pk"))
+        .annotate(revenue=Sum("payable_poisha"), bookings=Count("*"))
         .order_by()
     )
     found = {row["day"]: row for row in rows}
@@ -45,16 +45,10 @@ def sales_per_day(event: Event, first: date, last: date) -> list[dict]:
 def sales_per_section(event: Event, first: date, last: date) -> list[dict]:
     start, end = day_range(event, first, last)
     sold = dict(
-        BookingSeat.objects.filter(
-            active=True,
-            booking__event=event,
-            booking__status=Booking.Status.PAID,
-            booking__paid_at__gte=start,
-            booking__paid_at__lt=end,
-        )
-        .values("seat__row__section")
-        .annotate(sold=Count("pk"))
-        .values_list("seat__row__section", "sold")
+        BookingSeat.objects.filter(active=True, section__event=event, sold_at__gte=start, sold_at__lt=end)
+        .values("section")
+        .annotate(sold=Count("*"))
+        .values_list("section", "sold")
     )
     return [
         {
@@ -63,7 +57,8 @@ def sales_per_section(event: Event, first: date, last: date) -> list[dict]:
             "sold": sold.get(section.pk, 0),
             "occupancy_percent": f"{100 * sold.get(section.pk, 0) / section.seat_count:.2f}",
         }
-        for section in event.sections.annotate(seat_count=Count("rows__seats")).filter(seat_count__gt=0)
+        for section in event.sections.all()
+        if section.seat_count
     ]
 
 
@@ -80,18 +75,27 @@ def refunds_paid(event: Event, first: date, last: date) -> int:
 def booking_page(
     event: Event, first: date, last: date, *, email: str, status: str, before: int | None, size: int
 ) -> QuerySet[Booking]:
-    """Newest first. `before` is the last id of the previous page: no OFFSET, so page 5,000 costs the same as page 1."""
+    """Newest first. `before` is the last booking of the previous page.
+
+    There is no OFFSET: the database jumps to that booking in the index, so page 5,000 costs the same as page 1.
+    """
     start, end = day_range(event, first, last)
     where = Q(event=event, held_at__gte=start, held_at__lt=end)
     if email:
-        where &= Q(customer__email__icontains=email)
+        # Emails are stored in lower case. "icontains" would search upper(email), for which PostgreSQL has no
+        # statistics: it then picks the plan for a rare name also when thousands of customers match.
+        where &= Q(customer__email__contains=email.lower())
     if status:
         where &= Q(status=status)
     if before:
-        where &= Q(pk__lt=before)
+        last_seen = Booking.objects.filter(event=event, pk=before).values_list("held_at", flat=True).first()
+        if last_seen is None:
+            return Booking.objects.none()
+        # "lte" looks redundant, but it is the part that the index can jump to
+        where &= Q(held_at__lte=last_seen) & (Q(held_at__lt=last_seen) | Q(pk__lt=before))
     return (
         Booking.objects.filter(where)
         .select_related("customer")
         .prefetch_related("seats__seat__row")
-        .order_by("-pk")[:size]
+        .order_by("-held_at", "-pk")[:size]
     )
