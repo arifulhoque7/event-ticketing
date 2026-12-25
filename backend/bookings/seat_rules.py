@@ -1,0 +1,28 @@
+"""The lonely-seat rule as pure functions: no database, no clock."""
+
+from collections.abc import Collection, Sequence
+
+
+def free_runs(row: Sequence[str], taken: Collection[str]) -> list[list[str]]:
+    """Split a row into groups of free seats that stand next to each other."""
+    runs: list[list[str]] = [[]]
+    for seat in row:
+        if seat in taken:
+            runs.append([])
+        else:
+            runs[-1].append(seat)
+    return [run for run in runs if run]
+
+
+def new_lonely_seats(
+    row: Sequence[str], taken: Collection[str], selected: Collection[str], allow_pair_split: bool
+) -> list[str]:
+    """Seats that this selection would leave alone. `row` is in seat order, wall to wall."""
+    lonely: list[str] = []
+    for run in free_runs(row, taken):
+        if len(run) == 1:
+            continue  # it was alone before this selection
+        if len(run) == 2 and allow_pair_split:
+            continue  # D2: no choice inside a pair avoids it, so the rule would only block the sale
+        lonely += [left[0] for left in free_runs(run, selected) if len(left) == 1]
+    return lonely
