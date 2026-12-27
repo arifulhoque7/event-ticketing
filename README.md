@@ -155,3 +155,7 @@ Every seat change raises the event's version by one, in the same transaction. Th
 ## Hours spent
 
 About one day in total. I work mostly with PHP, so this includes learning Django first.
+
+## Use of AI
+
+I am a PHP developer and not experienced in Django, so I built this with the help of Claude Code, an AI assistant. It wrote most of the code. I chose the design and the seat rules, and I wrote the decisions with its help.
