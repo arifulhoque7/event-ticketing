@@ -118,7 +118,7 @@ erDiagram
 
 Every write takes its locks in the same order: seat rows by id, bookings by id, payment, event version. That order prevents deadlocks.
 
-Other documents: [ANSWERS.md](ANSWERS.md), [PERFORMANCE.md](PERFORMANCE.md) and [REVIEW.md](REVIEW.md).
+Other documents: [DECISIONS.md](DECISIONS.md), [ANSWERS.md](ANSWERS.md), [PERFORMANCE.md](PERFORMANCE.md) and [REVIEW.md](REVIEW.md).
 
 ## Seat map
 
@@ -146,7 +146,6 @@ Every seat change raises the event's version by one, in the same transaction. Th
 
 ## Unfinished
 
-- DECISIONS.md
 - The browser half of TC-21 is tested with a simulated socket, not with two real browsers in the automated tests
 
 ## Hours spent
