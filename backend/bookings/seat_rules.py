@@ -1,6 +1,6 @@
 """The lonely-seat rule as pure functions: no database, no clock."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 
 
 def free_runs(row: Sequence[str], taken: Collection[str]) -> list[list[str]]:
@@ -23,9 +23,26 @@ def new_lonely_seats(
         if len(run) == 1:
             continue  # it was alone before this selection
         if len(run) == 2 and allow_pair_split:
-            continue  # D2: no choice inside a pair avoids it, so the rule would only block the sale
+            continue  # D2: no choice inside a pair avoids it; the caller decides when that is acceptable
         lonely += [left[0] for left in free_runs(run, selected) if len(left) == 1]
     return lonely
+
+
+def single_seat_without_harm(
+    rows: Iterable[Sequence[str]], taken: Collection[str], selected: Collection[str]
+) -> str | None:
+    """A free seat, outside the selection, that one person could book without leaving another seat alone."""
+    return next(
+        (
+            seat
+            for row in rows
+            for seat in row
+            if seat not in taken
+            and seat not in selected
+            and not new_lonely_seats(row, taken, {seat}, allow_pair_split=False)
+        ),
+        None,
+    )
 
 
 def best_together(

@@ -43,15 +43,53 @@ def test_tc04_a_seat_that_was_already_alone_can_be_booked(event, customer):
     assert hold(customer, event, ["F-2"]).status_code == 201
 
 
-def test_d2_one_seat_of_a_free_pair_can_be_booked(event, customer):
-    sell(event, [f"C-{n}" for n in range(1, 11)])
+GOLD = [f"{row}-{n}" for row in "CDEF" for n in range(1, 13)]
+
+
+def sell_gold_except(event, *free):
+    sell(event, [seat for seat in GOLD if seat not in free])
+
+
+def test_d2_the_last_pair_of_a_section_can_be_split(event, customer):
+    sell_gold_except(event, "C-11", "C-12")  # VIP and SILVER are still empty: another price is no alternative
     assert hold(customer, event, ["C-11"]).status_code == 201
+
+
+def test_d2_two_last_pairs_can_be_split_too(event, customer):
+    sell_gold_except(event, "C-11", "C-12", "F-1", "F-2")
+    assert hold(customer, event, ["F-1"]).status_code == 201
+
+
+@pytest.mark.parametrize("other", [["E-7"], ["E-1", "E-2", "E-3"]])
+def test_d2_a_pair_stays_together_while_the_section_has_another_single_seat(event, customer, other):
+    sell_gold_except(event, "C-11", "C-12", *other)
+    refused = hold(customer, event, ["C-11"])
+    assert refused.status_code == 422
+    assert rules(refused) == {"LONELY_SEAT": ["C-12"]}
+    assert f"for example {other[0]}." in refused.json()["violations"][0]["message"]
+    assert hold(customer, event, [other[0]]).status_code == 201
+
+
+def test_d2_the_whole_pair_can_always_be_booked(event, customer):
+    sell_gold_except(event, "C-11", "C-12", "E-7")
+    assert hold(customer, event, ["C-11", "C-12"]).status_code == 201
+
+
+def test_d2_one_person_can_always_buy_until_the_section_is_full(event, customer):
+    """The rule may refuse a seat, but it never leaves a single customer without any seat."""
+    event.max_seats_per_booking = 1
+    event.save()
+    url = f"/events/{event.pk}/best-seats?count=1&section={event.sections.get(name='GOLD').pk}"
+    for _ in GOLD:
+        [seat] = customer.get(url).json()["seats"]
+        assert hold(customer, event, [seat]).status_code == 201, seat
+    assert customer.get(url).json() == {"seats": []}
 
 
 def test_d2_can_be_switched_off_per_event(event, customer):
     event.allow_pair_split = False
     event.save()
-    sell(event, [f"C-{n}" for n in range(1, 11)])
+    sell_gold_except(event, "C-11", "C-12")
     assert rules(hold(customer, event, ["C-11"])) == {"LONELY_SEAT": ["C-12"]}
 
 

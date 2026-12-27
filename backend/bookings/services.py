@@ -146,14 +146,21 @@ def preview(event: Event, labels: Sequence[str], coupon: str) -> tuple[list[dict
 
 def find_best_seats(event: Event, section_id: int, count: int) -> list[str]:
     """The best `count` free seats next to each other in a section, or an empty list."""
+    rows, taken = _section(event, section_id, clock.now())
+    best = seat_rules.best_together(rows, taken, count, allow_pair_split=False)
+    if not best and event.allow_pair_split:
+        best = seat_rules.best_together(rows, taken, count, allow_pair_split=True)
+    return best
+
+
+def _section(event: Event, section_id: int, now: datetime) -> tuple[list[list[str]], set[str]]:
+    """The rows of a section, front first, and its taken seats. Read without a lock."""
     rows = defaultdict(list)
     seats = Seat.objects.filter(event=event, row__section=section_id)
     for row_id, label in seats.order_by("row__position", "number").values_list("row_id", "label"):
         rows[row_id].append(label)
-    taken = set(
-        BookingSeat.objects.filter(occupied(clock.now()), seat__row__in=rows).values_list("seat__label", flat=True)
-    )
-    return seat_rules.best_together(list(rows.values()), taken, count, event.allow_pair_split)
+    taken = BookingSeat.objects.filter(occupied(now), section=section_id)
+    return list(rows.values()), set(taken.values_list("seat__label", flat=True))
 
 
 @transaction.atomic
@@ -202,18 +209,30 @@ def _find_violations(event, labels, seats, row_ids, now) -> list[Violation]:
     ):
         rows[row_id].append(label)
     selected = set(labels)
-    lonely = [
-        label
-        for row in rows.values()
-        for label in seat_rules.new_lonely_seats(row, taken, selected, event.allow_pair_split)
-    ]
+    section_of = {seat.row_id: seat.row.section_id for seat in seats}
+    better_seat: dict[int, str | None] = {}  # by section, for selections that split a free pair
+    lonely, advice = [], "Take it too, or move your seats by one."
+    for row_id, row in rows.items():
+        strict = seat_rules.new_lonely_seats(row, taken, selected, allow_pair_split=False)
+        if event.allow_pair_split and strict:
+            relaxed = seat_rules.new_lonely_seats(row, taken, selected, allow_pair_split=True)
+            if strict != relaxed:
+                # Decision D2: a pair may be split only when the section has no other seat for one person.
+                # The other rows are not locked. Two holds in the same instant can split a pair too many,
+                # which costs a better seat plan but never sells a seat twice.
+                section = section_of[row_id]
+                if section not in better_seat:
+                    better_seat[section] = seat_rules.single_seat_without_harm(
+                        *_section(event, section, now), selected
+                    )
+                if better_seat[section] is None:
+                    strict = relaxed
+                else:
+                    advice = f"Take it too, or choose another single seat, for example {better_seat[section]}."
+        lonely += strict
     if lonely:
         violations.append(
-            Violation(
-                "LONELY_SEAT",
-                lonely,
-                f"This would leave a single free seat: {', '.join(lonely)}. Take it too, or move your seats by one.",
-            )
+            Violation("LONELY_SEAT", lonely, f"This would leave a single free seat: {', '.join(lonely)}. {advice}")
         )
     return violations
 

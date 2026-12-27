@@ -50,6 +50,9 @@ export function SeatMapPage({ id }: { id: number }) {
     setError("");
   }, [request]);
 
+  // A refused selection can become fine when seats in other rows are sold (decision D2): ask again now and then.
+  const retry = preview?.violations.length ? Math.floor(now / 5_000) : 0;
+
   // Price and seat rules always come from the server. A change in the same row can change the answer too.
   // Changes elsewhere must not ask again: in a busy sale the answer would never arrive.
   const rowStates = (map?.sections ?? [])
@@ -78,7 +81,7 @@ export function SeatMapPage({ id }: { id: number }) {
       current = false;
       clearTimeout(timer);
     };
-  }, [id, request, rowStates, holding, selected.length]);
+  }, [id, request, rowStates, holding, selected.length, retry]);
 
   const free = useMemo(() => {
     const count = new Map<number, number>();

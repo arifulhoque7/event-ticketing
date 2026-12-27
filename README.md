@@ -130,6 +130,8 @@ Every seat change raises the event's version by one, in the same transaction. Th
 
 ## Trade-offs
 
+**The last pair may be split, other pairs not.** One customer may take one seat of a free pair only when the same section has no other seat for one person. The other rows are read without a lock, so two holds in the same instant can split a pair too many. No seat is sold twice.
+
 **Sessions, not JWT.** The browser keeps the session id in an `HttpOnly` cookie, which page scripts cannot read. Signing out ends the session at once. The price is a database read per request, and a CSRF token on every write.
 
 **A hold locks whole seat rows.** The lonely-seat rule depends on the neighbours, so locking only the requested seats is not enough. Two customers in the same row wait for each other for the length of one short transaction.

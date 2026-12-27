@@ -11,7 +11,7 @@ class Event(models.Model):
 
     hold_minutes = models.PositiveSmallIntegerField()
     max_seats_per_booking = models.PositiveSmallIntegerField()
-    # Decision D2: one seat of a free pair may be sold, although it leaves the other alone.
+    # Decision D2: one seat of a free pair may be sold when its section has no other seat for one person.
     allow_pair_split = models.BooleanField(default=True)
 
     service_fee_bps = models.PositiveIntegerField()  # 1% = 100 basis points
