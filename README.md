@@ -149,4 +149,4 @@ Every seat change raises the event's version by one, in the same transaction. Th
 
 ## Hours spent
 
-To be filled in.
+About one day in total. I work mostly with PHP, so this includes learning Django first.
