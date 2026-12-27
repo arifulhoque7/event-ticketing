@@ -4,7 +4,7 @@ Customers hold seats for a few minutes, pay through a fake gateway and get ticke
 
 ## Run it
 
-You need Docker with Compose 2.20 or newer (Docker Desktop 4.22 or newer), and nothing else. It runs on Windows, macOS and Linux, on Intel/AMD and ARM processors.
+You need Docker with Compose 2.20 or newer (Docker Desktop 4.22 or newer), and nothing else. I tested it on macOS with ARM images and with emulated Intel/AMD images. Windows and Linux use the same images.
 
 ```bash
 docker compose up --build

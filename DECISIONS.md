@@ -2,41 +2,41 @@
 
 ## D1. How is a double sale impossible? What did you reject?
 
-When two people try to book the same seat, for example C-1, at the same time, we lock the whole row of seats (row C) using `lock_rows` in `bookings/services.py`. This makes sure one transaction finishes before another can proceed in the same row. We also have a unique index called `seat_sold_once` as the final protection against duplicate sales. I rejected `SERIALIZABLE` because it can turn every conflict into an error that requires additional retry handling.
+When two people try to book the same seat, for example C-1, at the same time, we lock the whole row of seats (row C) using `lock_rows` in `bookings/services.py`. One transaction has to finish before another can continue in the same row. There is also a unique index, `seat_sold_once`. It is the last protection if our code has a bug. I rejected `SERIALIZABLE` because it turns a conflict into an error, and then we have to write retry code.
 
 ## D2. Two free seats side by side, one customer. Block or allow?
 
-I changed this rule because I wanted to avoid wasting seats and make more seats available for customers. If someone books one seat of a free pair, the other seat is left alone, and it becomes difficult for other customers to find seats together. So, we only allow splitting a pair when there is no other single seat available in the same section. This helps maintain better seat availability while still allowing customers to book. The weak point is that the other rows are not locked, so two bookings in the same instant can split one pair too many, but a seat is never sold twice.
+I changed this rule because the first version wasted seats. If someone books one seat of a free pair, the other seat is left alone, and the next couple cannot sit together. So we only allow splitting a pair when there is no other single seat available in the same section. The last seats can still be sold. The weak point: the other rows are not locked, so two bookings in the same instant can split one pair too many. A seat is still never sold twice.
 
 ## D3. Payment one minute after the hold ended
 
-If the customer pays after the hold expires but the seats are still available, we accept the payment and complete the booking. But if somebody else has already bought those seats, we cannot take them away from the new owner. In that case, we mark the payment as `refund_due` and show the customer a message saying, "Your payment arrived too late." The organizer can also see this situation on the dashboard, so the payment can be handled properly.
+If the customer pays after the hold expires but the seats are still available, we accept the payment and complete the booking. But if somebody else has already bought those seats, we cannot take them away from the new owner. In that case, we mark the payment as `refund_due` and show the customer a message saying, "Your payment arrived too late." The organizer sees on the dashboard that a refund is due.
 
 ## D4. Booking states and transitions
 
-We need clear booking states so that a booking cannot randomly change from one status to another. A booking can move from `held` to `paid` or `expired`, and an expired booking can become paid if the payment arrives late and the seats are still free. A paid booking becomes `cancelled` when all its seats are cancelled. Once a booking is cancelled, it should never become paid again, because its seats are back on sale and may belong to somebody else. The `Booking.transition()` method checks these rules under a lock, and the database also ensures that a paid booking must have a payment time.
+A booking can move from `held` to `paid` or `expired`, and an expired booking can become paid if the payment arrives late and the seats are still free. A paid booking becomes `cancelled` when all its seats are cancelled. Once a booking is cancelled, it can never become paid again, because its seats are back on sale and may belong to somebody else. The `Booking.transition()` method checks these rules under a lock, and the database refuses a paid booking without a payment time.
 
 ## D5. Seat map design, and one idea you dropped
 
-I rejected the light design because I wanted a more suitable visual experience for the booking page, with clear seat availability and less distraction. I also rejected the "Hold 1 seat for 8 minutes" button because holding a seat should happen as part of the actual booking process, not as a separate action that might confuse customers. On mobile, I wanted customers to see one section at a time instead of a crowded seat map. The "Find seats together" option makes it easier to find suitable seats, while the price and booking button stay visible at the bottom.
+On a phone, customers see one section at a time, because the full map is too crowded. "Find seats together" comes before the map and picks a good group for them, and the price and the booking button stay at the bottom. My first hall was light, and I dropped it because I wanted the free seats to be clear at once, with less distraction around them. I also dropped the button "Hold 1 seat for 8 minutes": holding a seat is part of booking, and as a separate action it might confuse customers. Screenshots are in the [README](README.md#seat-map).
 
 ## D6. A browser misses 20 messages
 
-If the internet connection drops for 30 seconds, the browser might miss some seat updates from the server. To handle this, every event has a version number, so the browser can identify whether it has missed any updates. After every reconnect it reloads the full seat map. While it is connected, it also asks the server for the latest version every 5 seconds. If there is a version gap or the server reports a newer version, the browser reloads the full map again to make sure everything is up to date.
+If the internet connection drops for 30 seconds, the browser misses seat updates. Every event has a version number that goes up with each change, so the browser can see that it missed some. After every reconnect it reloads the full seat map. While it is connected, it also asks the server for the latest version every 5 seconds. If there is a version gap or the server reports a newer version, the browser loads the full map again.
 
 ## D7. 20,000 people in one minute
 
-I would first cache the seat map in Redis for one second because seat map reads are the first thing that will become a bottleneck. Instead of every request hitting the database, multiple users can get the same cached seat map. After that, I would read the version number from Redis, because every open page asks for it every 5 seconds. Then I would add more API processes with PgBouncer, and group seat update messages so that fewer messages are sent. Finally, I would introduce a waiting room to control traffic when too many people arrive at the same time.
+I would first cache the seat map in Redis for one second because seat map reads will break first. Then many users get the same copy, and the database is asked once per second. After that, I would read the version number from Redis, because every open page asks for it every 5 seconds. Then I would add more API processes with PgBouncer, and group seat update messages so that fewer messages are sent. A waiting room comes last, for when all of that is still not enough.
 
 # Checkpoints
 
 ## C1. Why is locking only the requested seats wrong?
 
-If one customer tries to book E-1 and E-2 while another customer tries to book E-4 and E-5, both transactions can pass because they are locking different seats. But this can leave E-3 as a single empty seat between two booked pairs. That is exactly what we want to avoid. So instead of locking only the requested seats, we lock the whole row E and check the rule after we have the lock. This makes the decision consistent for everyone booking in that row.
+If one customer tries to book E-1 and E-2 while another customer tries to book E-4 and E-5, both transactions can pass because they are locking different seats. But this can leave E-3 as a single empty seat between two booked pairs. So we lock the whole row E and check the rule after we have the lock. The second customer then sees the first booking and is refused.
 
 ## C2. Float money, and TC-11 by hand
 
-We should not store money using normal floating-point numbers because some decimal values, like 0.1, cannot be represented exactly in binary. For example, adding 0.1 and 0.2 might give an unexpected result instead of exactly 0.3. That can create problems when calculating ticket prices, fees, and VAT. So we store all money as whole numbers of poisha (1 BDT = 100 poisha) and round half-up after every percentage step.
+A float cannot store some decimal values exactly, for example 0.1. In Python, 0.1 + 0.2 gives 0.30000000000000004. With fees and VAT, such an error can push a half poisha to the wrong side when we round. So we store all money as whole numbers of poisha (1 BDT = 100 poisha) and round half-up after every percentage step.
 
 TC-11 by hand:
 
@@ -46,8 +46,8 @@ TC-11 by hand:
 
 ## C3. Crash after the payment is saved
 
-If the server crashes immediately after saving a successful payment, the customer might not receive the ticket even though the payment was completed. In that situation, the payment gateway can send the same event again because it did not receive our response. When we receive it again, we check the payment status and see that it is already succeeded, so we return HTTP 200 and queue the ticket generation again. We also have a background sweeper that runs every minute to find successful payments that still need ticket generation. This way, the customer can still receive the ticket even if the server crashes at the wrong moment.
+If the server crashes immediately after saving a successful payment, the payment is there but the ticket is not. The gateway did not get our answer, so it sends the same event again. When we receive it again, we see that the payment has already succeeded, so we answer 200 and queue the ticket job again. If no second event comes, a background job looks every minute for paid bookings without tickets. The ticket job can run twice, because each seat can have only one ticket.
 
 ## C4. Why is page 5,000 slow, and what did you do?
 
-Page 5,000 is slow because traditional `OFFSET` pagination has to skip a huge number of records before showing the requested page. In this case, it needs to walk through around 124,975 records, which creates unnecessary database work. Instead, I used cursor-based pagination, where we continue from the last booking the user has already seen. This means the database only needs to look at the next few records instead of skipping thousands of previous records. As a result, PostgreSQL reads 4 blocks of data instead of 4,014.
+Page 5,000 is slow because `OFFSET` has to walk over 124,975 bookings before it can return the first one, even with an index. I used a cursor: the next page starts after the last booking the user has seen, and the index jumps straight there. PostgreSQL reads 4 blocks of data for page 5,000; with `OFFSET` it reads 4,014. The price is that the list has only "Newer" and "Older", no page numbers.
