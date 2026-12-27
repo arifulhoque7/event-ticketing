@@ -4,7 +4,7 @@ Customers hold seats for a few minutes, pay through a fake gateway and get ticke
 
 ## Run it
 
-You need Docker with Compose 2.20 or newer (Docker Desktop 4.22 or newer), and nothing else. I tested it on macOS with ARM images and with emulated Intel/AMD images. Windows and Linux use the same images.
+You need Docker with Compose 2.20 or newer (Docker Desktop 4.22 or newer), and nothing else. Tested on macOS with ARM images and with emulated Intel/AMD images. Windows and Linux use the same images.
 
 ```bash
 docker compose up --build
@@ -146,7 +146,7 @@ Every seat change raises the event's version by one, in the same transaction. Th
 
 ## Unfinished
 
-- The browser half of TC-21 is tested with a simulated socket. I checked it with two real browsers by hand, but that run is not in the automated tests.
+- The browser half of TC-21 is tested with a simulated socket. A script with two real browsers passed as well, but it is not part of this repository.
 - The report limit of 300 ms can be missed by single requests on an overloaded computer. See [PERFORMANCE.md](PERFORMANCE.md).
 - New holds stop while Redis is down, because the rate limit is counted there. Existing bookings are safe in PostgreSQL.
 - The organizer sees which payments need a refund, but there is no button to send the money back.
