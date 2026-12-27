@@ -25,6 +25,8 @@ Measured inside the `api` container, through the whole Django request, on an App
 | Search for a common name, 2,500 customers | 5 ms | 8 ms | 7 |
 | Search that finds nobody | 3 ms | 5 ms | 4 |
 
+These numbers are from 25 December. I ran it four more times on 27 December, while other programs used all processor cores (load average about 12 on 10 cores). The medians of the summary for all days were 97 to 140 ms. Single requests took longer: the slowest summary took 684 ms, and in two of the four runs one summary request was above 300 ms. So the limit holds with a free processor, but not for every single request on an overloaded computer.
+
 The number of queries is the same for 10 and for 100 rows. Every page after the first needs one more, to look up where the previous page ended. A test checks this (`test_tc22_big_event_and_a_fixed_number_of_queries`).
 
 Before the changes the summary took 289 ms on the same laptop with less load, with 300 ms as the slowest of 3. That is the limit itself, with no room for a slower computer.

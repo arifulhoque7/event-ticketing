@@ -136,17 +136,21 @@ Every seat change raises the event's version by one, in the same transaction. Th
 
 **A hold locks whole seat rows.** The lonely-seat rule depends on the neighbours, so locking only the requested seats is not enough. Two customers in the same row wait for each other for the length of one short transaction.
 
-**A missed change reloads the whole map.** Replaying only the missed changes would send less data, but it needs a stored log of changes. The full map of this venue is one small request.
+**A missed change reloads the whole map.** Replaying only the missed changes would send less data, but it needs a stored log of changes. The full map of this venue is about 8 KB.
 
 **Changes of one event commit one after another.** Raising the version locks the event row until the commit. That keeps the numbers in order, and it limits how many holds per second one event can take.
 
-**shadcn/ui for the controls, our own code for the hall.** The buttons, cards and dialogs are copied into `frontend/src/components/ui`, so they can be read and changed. No library draws a seat map, so `SeatGrid.tsx` is ours.
+**shadcn/ui for the controls, our own code for the hall.** The buttons, cards and dialogs are copied into `frontend/src/components/ui`, so they can be read and changed. shadcn/ui has no seat map, so `SeatGrid.tsx` is ours.
 
 **Rejected webhooks are only logged.** A webhook with a bad signature changes nothing, so it is not stored. Every correctly signed delivery is stored, repeats included.
 
 ## Unfinished
 
-- The browser half of TC-21 is tested with a simulated socket, not with two real browsers in the automated tests
+- The browser half of TC-21 is tested with a simulated socket. I checked it with two real browsers by hand, but that run is not in the automated tests.
+- The report limit of 300 ms can be missed by single requests on an overloaded computer. See [PERFORMANCE.md](PERFORMANCE.md).
+- New holds stop while Redis is down, because the rate limit is counted there. Existing bookings are safe in PostgreSQL.
+- The organizer sees which payments need a refund, but there is no button to send the money back.
+- The bonus items are not done: no GitHub Actions, no live demo, no waiting list.
 
 ## Hours spent
 
